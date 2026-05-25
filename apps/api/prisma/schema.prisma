@@ -1,0 +1,329 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  DOCTOR
+  PATIENT
+  LAB_TECHNICIAN
+  PHARMACIST
+  RECEPTIONIST
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  REFUNDED
+  PARTIAL
+}
+
+enum LabReportStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  password      String
+  firstName     String
+  lastName      String
+  phone         String?
+  role          Role      @default(PATIENT)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  patient       Patient?
+  doctor        Doctor?
+  labTechnician LabTechnician?
+  pharmacist    Pharmacist?
+  notifications Notification[]
+  activities    ActivityLog[]
+  clinicalNotes ClinicalNote[]
+
+  sentMessages     Message[] @relation("sentMessages")
+  receivedMessages Message[] @relation("receivedMessages")
+}
+
+model Patient {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  dateOfBirth      DateTime
+  gender           String
+  bloodGroup       String?
+  emergencyContact String?
+  emergencyPhone   String?
+  address          String?
+  medicalHistory   String?
+  allergies        String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointments    Appointment[]
+  prescriptions   Prescription[]
+  bills           Bill[]
+  labReports      LabReport[]
+  medicalRecords  MedicalRecord[]
+  labRequests     LabRequest[]
+  clinicalNotes ClinicalNote[]        // added opposite for LabRequest.patient
+}
+
+model Doctor {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  specialization  String
+  qualification   String
+  experienceYears Int
+  consultationFee Float
+  availableFrom   String?
+  availableTo     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointments  Appointment[]
+  prescriptions Prescription[]
+  labRequests   LabRequest[]
+  labReports    LabReport[]     // added opposite for LabReport.doctor
+}
+
+model LabTechnician {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  department String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  labReports LabReport[] // added opposite for LabReport.labTechnician
+}
+
+model Pharmacist {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  shift      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  prescriptions Prescription[]
+  inventory     Inventory[]
+}
+
+model Appointment {
+  id                String           @id @default(cuid())
+  patientId         String
+  doctorId          String
+  scheduledDateTime DateTime
+  status            AppointmentStatus @default(SCHEDULED)
+  symptoms          String?
+  diagnosis         String?
+  notes             String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  patient        Patient         @relation(fields: [patientId], references: [id])
+  doctor         Doctor          @relation(fields: [doctorId], references: [id])
+  bills          Bill[]
+  prescriptions  Prescription[]   // added opposite for Prescription.appointment
+  labReports     LabReport[]      // added opposite for LabReport.appointment
+  // Notifications are linked to User, not Appointment. Removed notifications array to avoid confusion.
+}
+
+model Prescription {
+  id            String   @id @default(cuid())
+  patientId     String
+  doctorId      String
+  appointmentId String?
+  medication    String
+  dosage        String
+  duration      String
+  instructions  String?
+  refillsTotal   Int     @default(0)
+  refillsUsed    Int     @default(0)
+  prescribedAt  DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  patient      Patient         @relation(fields: [patientId], references: [id])
+  doctor       Doctor          @relation(fields: [doctorId], references: [id])
+  appointment  Appointment?    @relation(fields: [appointmentId], references: [id])
+  pharmacist   Pharmacist?     @relation(fields: [pharmacistId], references: [id])
+  pharmacistId String?
+}
+
+model Bill {
+  id            String        @id @default(cuid())
+  patientId     String
+  appointmentId String?
+  amount        Float
+  tax           Float         @default(0)
+  totalAmount   Float
+  status        PaymentStatus @default(PENDING)
+  paymentMethod String?
+  paymentDate   DateTime?
+  dueDate       DateTime
+  description   String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  patient     Patient     @relation(fields: [patientId], references: [id])
+  appointment Appointment? @relation(fields: [appointmentId], references: [id])
+  items       BillItem[]
+}
+
+model BillItem {
+  id          String   @id @default(cuid())
+  billId      String
+  description String
+  quantity    Int
+  unitPrice   Float
+  total       Float
+  createdAt   DateTime @default(now())
+
+  bill Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
+}
+
+model LabReport {
+  id          String           @id @default(cuid())
+  patientId   String
+  doctorId    String
+  labTechnicianId String?
+  appointmentId String?
+  testName    String
+  result      String?
+  referenceRange String?
+  status      LabReportStatus  @default(PENDING)
+  fileUrl     String?
+  notes       String?
+  reportedAt  DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  patient       Patient        @relation(fields: [patientId], references: [id])
+  doctor        Doctor         @relation(fields: [doctorId], references: [id])
+  labTechnician LabTechnician? @relation(fields: [labTechnicianId], references: [id])
+  appointment   Appointment?   @relation(fields: [appointmentId], references: [id])
+  labRequest    LabRequest?    @relation(fields: [labRequestId], references: [id])
+  labRequestId  String?
+}
+
+model LabRequest {
+  id          String   @id @default(cuid())
+  patientId   String
+  doctorId    String
+  testName    String
+  urgency     String   @default("NORMAL")
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  doctor  Doctor  @relation(fields: [doctorId], references: [id])
+  patient Patient @relation(fields: [patientId], references: [id])
+  reports LabReport[]
+}
+
+model Inventory {
+  id          String   @id @default(cuid())
+  medicineName String  @unique
+  category    String
+  quantity    Int
+  unit        String
+  price       Float
+  expiryDate  DateTime
+  batchNumber String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  pharmacistId String?
+
+  pharmacist Pharmacist? @relation(fields: [pharmacistId], references: [id])
+}
+
+model MedicalRecord {
+  id          String   @id @default(cuid())
+  patientId   String
+  recordType  String
+  title       String
+  description String?
+  date        DateTime
+  fileUrl     String?
+  createdBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  patient Patient @relation(fields: [patientId], references: [id])
+}
+
+model ClinicalNote {
+  id          String   @id @default(cuid())
+  patientId   String
+  authorId    String   // doctor or nurse who wrote the note
+  type        String   // Progress Note, Follow-up Note, Consultation Note, etc.
+  content     String   // full note content (HPI, Assessment, Plan, etc.)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  author  User    @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+  @@index([authorId])
+  @@index([createdAt])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  type      String
+  isRead    Boolean  @default(false)
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ActivityLog {
+  id        String   @id @default(cuid())
+  userId    String
+  action    String
+  entity    String
+  entityId  String?
+  details   Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+model Message {
+  id          String   @id @default(cuid())
+  senderId    String
+  receiverId  String
+  content     String
+  isRead      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  sender   User @relation("sentMessages", fields: [senderId], references: [id])
+  receiver User @relation("receivedMessages", fields: [receiverId], references: [id])
+}
